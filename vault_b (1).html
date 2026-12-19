@@ -1,0 +1,468 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Vault B – Explainer</title>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Devanagari:wght@500;700&family=Cinzel:wght@700&display=swap" rel="stylesheet">
+<style>
+  html,body{margin:0;height:100%;background:#05040d;color:#e8dcc0;font-family:"Noto Sans Devanagari",system-ui,sans-serif;}
+  body{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:12px;box-sizing:border-box;}
+  canvas{height:76vh;width:auto;aspect-ratio:9/16;max-width:100%;border-radius:14px;box-shadow:0 0 60px rgba(90,60,200,.25);}
+  #controls{display:flex;flex-direction:column;align-items:center;gap:8px;width:min(560px,100%);}
+  .row{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;}
+  button,input[type=file]{background:#1b1640;color:#e8c35a;border:1px solid #d4af37;border-radius:8px;padding:8px 14px;font-size:14px;cursor:pointer;}
+  button:hover{background:#2a2160;}
+  button.on{background:#5a1020;border-color:#e0506a;color:#ffd0d8;}
+  input[type=range]{width:100%;accent-color:#d4af37;}
+  #time,#status{font-size:13px;opacity:.8;}
+</style>
+</head>
+<body>
+<canvas id="c" width="1080" height="1920"></canvas>
+
+<div id="controls">
+  <input type="file" id="file" accept="audio/*">
+  <div class="row">
+    <button id="play">▶ Play</button>
+    <button id="restart">↺ Restart</button>
+    <button id="rec">● Record WebM (Canvas+Audio)</button>
+  </div>
+  <input type="range" id="scrub" min="0" max="1000" value="0">
+  <div id="time">0:00 / 0:00</div>
+  <div id="status">Load your Hindi voiceover to begin.</div>
+</div>
+
+<audio id="audio" preload="auto"></audio>
+
+<script>
+const cvs = document.getElementById('c');
+const ctx = cvs.getContext('2d');
+const W = 1080, H = 1920;
+const audio = document.getElementById('audio');
+const $ = id => document.getElementById(id);
+
+// ---------- helpers ----------
+const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
+const ease = x => x * x * (3 - 2 * x);
+const GOLD = '#d4af37', GOLD_L = '#f5e08a', INDIGO = '#1b1640', EMERALD = '#1fbf8f', CRIMSON = '#c0283c';
+
+function rng(seed) { let s = seed; return () => (s = (s * 9301 + 49297) % 233280) / 233280; }
+const STARS = (() => { const r = rng(7); return Array.from({ length: 140 }, () => ({ x: r() * W, y: r() * H * .7, s: r() * 2 + .5, f: r() * 3 })); })();
+
+function bgBase(now) {
+  const g = ctx.createLinearGradient(0, 0, 0, H);
+  g.addColorStop(0, '#0a0722'); g.addColorStop(.6, '#150d33'); g.addColorStop(1, '#05040d');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  for (const s of STARS) {
+    ctx.globalAlpha = .35 + .35 * Math.sin(now * s.f + s.x);
+    ctx.fillStyle = '#fff6d6'; ctx.beginPath(); ctx.arc(s.x, s.y, s.s, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+}
+function glow(x, y, r, color, a) {
+  const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+  g.addColorStop(0, color.replace('A', a)); g.addColorStop(1, color.replace('A', 0));
+  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+}
+function goldFill(x, y, w, h) {
+  const g = ctx.createLinearGradient(x, y, x + w, y + h);
+  g.addColorStop(0, '#fff1b0'); g.addColorStop(.5, GOLD); g.addColorStop(1, '#8a6a1c');
+  return g;
+}
+function roundRect(x, y, w, h, r) {
+  ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
+}
+
+// ---------- scenes (p = local progress 0..1, now = seconds, lvl = voice level) ----------
+function sceneTemple(p, now) {
+  const a = ease(clamp(p * 3));
+  ctx.globalAlpha = a;
+  // gopuram towers
+  const tower = (x, w, h) => {
+    ctx.fillStyle = '#100a28';
+    ctx.fillRect(x, 1000 - h, w, h);
+    for (let i = 1; i < 6; i++) {
+      const y = 1000 - h + i * (h / 6), ww = w * (1 - i * .08);
+      ctx.fillRect(x + (w - ww) / 2, y, ww, 14);
+    }
+    ctx.strokeStyle = 'rgba(212,175,55,.5)'; ctx.lineWidth = 3; ctx.strokeRect(x, 1000 - h, w, h);
+  };
+  tower(360, 120, 520); tower(600, 120, 520); tower(470, 140, 700);
+  ctx.fillStyle = '#0c0820'; ctx.fillRect(250, 1000, 580, 260);
+  // underground arches with pulsing glow
+  const pulse = .5 + .5 * Math.sin(now * 2);
+  for (let i = 0; i < 4; i++) {
+    const x = 300 + i * 150;
+    glow(x + 60, 1180, 170, 'rgba(31,191,143,A)', .25 + .15 * pulse);
+    ctx.fillStyle = '#05040d';
+    ctx.beginPath(); ctx.moveTo(x, 1260); ctx.lineTo(x, 1180); ctx.arc(x + 60, 1180, 60, Math.PI, 0); ctx.lineTo(x + 120, 1260); ctx.fill();
+  }
+  ctx.fillStyle = 'rgba(212,175,55,.15)'; ctx.fillRect(0, 1260, W, 2);
+  ctx.globalAlpha = 1;
+}
+
+function sceneVaults(p, now) {
+  const boxes = [['A', 180, 520, 1], ['B', 390, 520, 0], ['C', 600, 520, 1],
+                 ['D', 180, 940, 1], ['E', 390, 940, 1], ['F', 600, 940, 1]];
+  ctx.font = '700 40px Cinzel, serif'; ctx.textAlign = 'center';
+  boxes.forEach(([lbl, x, y, open], i) => {
+    const r = clamp(p * 6 - i * .35);
+    if (r <= 0) return;
+    ctx.save(); ctx.translate(x + 100, y + 110); ctx.scale(ease(r), ease(r)); ctx.translate(-(x + 100), -(y + 110));
+    if (open) {
+      ctx.fillStyle = goldFill(x, y, 200, 220); ctx.fillRect(x, y, 200, 220);
+      ctx.fillStyle = 'rgba(255,255,255,.35)';
+      for (let k = 0; k < 3; k++) {
+        const sx = x + 30 + k * 60 + Math.sin(now * 3 + k + i) * 8;
+        ctx.beginPath(); ctx.arc(sx, y + 60, 4, 0, Math.PI * 2); ctx.fill();
+      }
+    } else {
+      ctx.fillStyle = '#060410'; ctx.fillRect(x, y, 200, 220);
+      ctx.strokeStyle = CRIMSON; ctx.lineWidth = 6; ctx.strokeRect(x + 4, y + 4, 192, 212);
+      ctx.fillStyle = CRIMSON; ctx.beginPath(); ctx.arc(x + 100, y + 110, 18, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = CRIMSON; ctx.beginPath(); ctx.arc(x + 100, y + 95, 22, Math.PI, 0); ctx.stroke();
+    }
+    ctx.strokeStyle = GOLD; ctx.lineWidth = 3; ctx.strokeRect(x, y, 200, 220);
+    ctx.fillStyle = GOLD_L; ctx.fillText(lbl, x + 100, y + 260);
+    ctx.restore();
+  });
+  ctx.textAlign = 'left';
+}
+
+function sceneTreasure(p, now) {
+  const a = ease(clamp(p * 4));
+  ctx.globalAlpha = a;
+  const r = rng(42);
+  for (let i = 0; i < 140; i++) {
+    const x = 120 + r() * 840, y = 1000 + Math.pow(r(), .6) * 280 - (1 - a) * 200;
+    ctx.fillStyle = goldFill(x - 20, y - 20, 40, 40);
+    ctx.beginPath(); ctx.ellipse(x, y, 26, 10, 0, 0, Math.PI * 2); ctx.fill();
+  }
+  // gems
+  const gems = ['#1fbf8f', '#c0283c', '#3a6bd6', '#9b59d0'];
+  for (let i = 0; i < 16; i++) {
+    const x = 180 + r() * 720, y = 950 + r() * 200;
+    ctx.fillStyle = gems[i % 4];
+    ctx.beginPath(); ctx.moveTo(x, y - 18); ctx.lineTo(x + 12, y); ctx.lineTo(x, y + 18); ctx.lineTo(x - 12, y); ctx.fill();
+    ctx.globalAlpha = a * (.5 + .5 * Math.sin(now * 4 + i)); ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(x - 3, y - 6, 2, 0, 7); ctx.fill(); ctx.globalAlpha = a;
+  }
+  // unverified badge
+  const bp = ease(clamp((p - .3) * 3));
+  if (bp > 0) {
+    ctx.save(); ctx.translate(540, 700); ctx.rotate(-.12); ctx.scale(1.4 - .4 * bp, 1.4 - .4 * bp); ctx.globalAlpha = bp;
+    roundRect(-260, -70, 520, 140, 16); ctx.fillStyle = 'rgba(192,40,60,.12)'; ctx.fill();
+    ctx.strokeStyle = CRIMSON; ctx.lineWidth = 8; ctx.stroke();
+    ctx.fillStyle = '#ff8c9a'; ctx.font = '700 56px "Noto Sans Devanagari", sans-serif'; ctx.textAlign = 'center';
+    ctx.fillText('अनाउडिटेड', 0, 4); ctx.font = '600 30px sans-serif'; ctx.fillStyle = '#f5b5bf';
+    ctx.fillText('UNVERIFIED ESTIMATE', 0, 46);
+    ctx.restore(); ctx.textAlign = 'left';
+  }
+  ctx.globalAlpha = 1;
+}
+
+function sceneDoor(p, now) {
+  const a = ease(clamp(p * 3));
+  ctx.globalAlpha = a;
+  // arched door
+  ctx.fillStyle = '#1a0f0c';
+  ctx.beginPath(); ctx.moveTo(340, 1150); ctx.lineTo(340, 720); ctx.arc(540, 720, 200, Math.PI, 0); ctx.lineTo(740, 1150); ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = GOLD; ctx.lineWidth = 10; ctx.stroke();
+  for (let i = 0; i < 6; i++) { ctx.fillStyle = GOLD_L; ctx.beginPath(); ctx.arc(390 + i * 60, 1080, 7, 0, 7); ctx.fill(); }
+  // runes
+  ctx.strokeStyle = 'rgba(31,191,143,.8)'; ctx.lineWidth = 4;
+  for (let i = 0; i < 10; i++) {
+    const ang = Math.PI + i * (Math.PI / 9), x = 540 + Math.cos(ang) * 250, y = 720 + Math.sin(ang) * 250;
+    ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + Math.cos(ang + 1) * 22, y + Math.sin(ang + 1) * 22);
+    ctx.lineTo(x + Math.cos(ang + 1) * 22 + 8, y + Math.sin(ang + 1) * 22 - 8); ctx.stroke();
+  }
+  // cobra motif (hood + body)
+  const sway = Math.sin(now * 1.5) * 12;
+  ctx.strokeStyle = GOLD_L; ctx.lineWidth = 16; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(540, 880);
+  ctx.bezierCurveTo(540 + sway, 800, 470 - sway, 760, 480, 620);
+  ctx.stroke();
+  ctx.beginPath(); ctx.ellipse(480 + sway * .3, 610, 60, 42, -.2, 0, Math.PI * 2); ctx.fillStyle = GOLD; ctx.fill();
+  ctx.fillStyle = CRIMSON; ctx.beginPath(); ctx.arc(470 + sway * .3, 600, 6, 0, 7); ctx.fill();
+  ctx.lineCap = 'butt';
+  // garuda wing hint
+  ctx.strokeStyle = 'rgba(212,175,55,.5)'; ctx.lineWidth = 5;
+  ctx.beginPath(); ctx.moveTo(620, 560); ctx.quadraticCurveTo(720, 470, 800, 560); ctx.quadraticCurveTo(720, 520, 620, 600); ctx.stroke();
+  // folklore tag
+  roundRect(300, 1260, 480, 60, 30); ctx.fillStyle = 'rgba(27,22,64,.9)'; ctx.fill();
+  ctx.fillStyle = '#c9b8ff'; ctx.font = '600 28px sans-serif'; ctx.textAlign = 'center';
+  ctx.fillText('Folklore · Not a court finding', 540, 1300); ctx.textAlign = 'left';
+  ctx.globalAlpha = 1;
+}
+
+function sceneCourt(p) {
+  const a = ease(clamp(p * 3));
+  ctx.globalAlpha = a;
+  // pediment + pillars
+  ctx.fillStyle = '#1b1640';
+  ctx.beginPath(); ctx.moveTo(180, 620); ctx.lineTo(540, 420); ctx.lineTo(900, 620); ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = GOLD; ctx.lineWidth = 6; ctx.stroke();
+  for (let i = 0; i < 5; i++) {
+    const x = 220 + i * 160;
+    ctx.fillStyle = goldFill(x, 640, 40, 300); ctx.fillRect(x, 640, 40, 300);
+  }
+  ctx.fillStyle = '#1b1640'; ctx.fillRect(180, 940, 720, 40);
+  // emblem: scales
+  ctx.strokeStyle = GOLD_L; ctx.lineWidth = 8;
+  ctx.beginPath(); ctx.moveTo(540, 560); ctx.lineTo(540, 620); ctx.moveTo(480, 600); ctx.lineTo(600, 600); ctx.stroke();
+  ctx.beginPath(); ctx.arc(480, 620, 26, 0, Math.PI); ctx.arc(600, 620, 26, 0, Math.PI); ctx.stroke();
+  // timeline
+  const tl = 1140;
+  ctx.strokeStyle = 'rgba(212,175,55,.5)'; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(180, tl); ctx.lineTo(900, tl); ctx.stroke();
+  const marks = [[300, '2011', p > .25], [780, '2020', p > .6]];
+  ctx.textAlign = 'center';
+  marks.forEach(([x, yr, on]) => {
+    ctx.fillStyle = on ? GOLD_L : '#4a4370';
+    ctx.beginPath(); ctx.arc(x, tl, 14, 0, 7); ctx.fill();
+    ctx.font = '700 40px Cinzel, serif'; ctx.fillText(yr, x, tl + 60);
+  });
+  ctx.textAlign = 'left';
+  ctx.globalAlpha = 1;
+}
+
+function sceneDiyas(p, now) {
+  const a = ease(clamp(p * 3));
+  ctx.globalAlpha = a;
+  for (let i = 0; i < 7; i++) {
+    const x = 150 + i * 130, y = 1120;
+    glow(x, y - 20, 110, 'rgba(255,140,40,A)', .35 + .15 * Math.sin(now * 6 + i));
+    ctx.fillStyle = '#7a4a10';
+    ctx.beginPath(); ctx.moveTo(x - 40, y); ctx.quadraticCurveTo(x, y + 60, x + 40, y); ctx.closePath(); ctx.fill();
+    const f = Math.sin(now * 9 + i * 2) * 4;
+    ctx.fillStyle = '#ffb347';
+    ctx.beginPath(); ctx.moveTo(x, y - 60 - f); ctx.quadraticCurveTo(x + 18, y - 25, x, y - 5); ctx.quadraticCurveTo(x - 18, y - 25, x, y - 60 - f); ctx.fill();
+  }
+  roundRect(240, 560, 600, 110, 22); ctx.strokeStyle = CRIMSON; ctx.lineWidth = 6; ctx.stroke();
+  ctx.fillStyle = 'rgba(192,40,60,.12)'; ctx.fill();
+  ctx.fillStyle = '#ffd0d8'; ctx.font = '700 52px sans-serif'; ctx.textAlign = 'center';
+  ctx.fillText('No official proof', 540, 630); ctx.textAlign = 'left';
+  ctx.globalAlpha = 1;
+}
+
+function sceneZoom(p, now) {
+  const s = 1 + .7 * ease(p);
+  ctx.save();
+  ctx.translate(540, 760); ctx.scale(s, s); ctx.translate(-540, -760);
+  // Vault B
+  ctx.fillStyle = '#060410'; ctx.fillRect(440, 640, 200, 220);
+  ctx.strokeStyle = CRIMSON; ctx.lineWidth = 6; ctx.strokeRect(444, 644, 192, 212);
+  ctx.restore();
+  // "?" glow
+  const pulse = .5 + .5 * Math.sin(now * 3);
+  glow(540, 620, 260, 'rgba(212,175,55,A)', .2 + .25 * pulse);
+  ctx.fillStyle = GOLD_L; ctx.font = '700 260px Cinzel, serif'; ctx.textAlign = 'center';
+  ctx.globalAlpha = .6 + .4 * pulse; ctx.fillText('?', 540, 760); ctx.globalAlpha = 1; ctx.textAlign = 'left';
+}
+
+// ---------- scene timeline (proportional to audio duration) ----------
+const SCENE_DEF = [
+  { s: 0,  e: 8,  cap: 'साँपों का श्राप या राज़?',          draw: sceneTemple },
+  { s: 8,  e: 17, cap: '2011 में 5 वॉल्ट खुले',            draw: sceneVaults },
+  { s: 17, e: 26, cap: 'अनुमान ~1.2 लाख करोड़ (अनाउडिटेड)', draw: sceneTreasure },
+  { s: 26, e: 36, cap: 'नागबंधम और गरुड़ की कथा',           draw: sceneDoor },
+  { s: 36, e: 46, cap: 'सुप्रीम कोर्ट की रोक जारी',         draw: sceneCourt },
+  { s: 46, e: 54, cap: 'आस्था बनाम लोक-कथा',                draw: sceneDiyas },
+  { s: 54, e: 60, cap: 'आप खोलने की हिम्मत करते?',          draw: sceneZoom }
+];
+function getScenes() {
+  const d = (isFinite(audio.duration) && audio.duration > 0) ? audio.duration : 60;
+  const k = d / 60;
+  return SCENE_DEF.map(s => ({ ...s, start: s.s * k, end: s.e * k }));
+}
+
+// ---------- narrator (saumya pandit-style: saffron angvastram, tilak, rudraksha mala) ----------
+function drawNarrator(now, lvl) {
+  ctx.save();
+  ctx.translate(860, 1640);
+  ctx.scale(1, 1 + .012 * Math.sin(now * 1.6));
+
+  // kurta (cream)
+  ctx.beginPath();
+  ctx.moveTo(-130, 260); ctx.quadraticCurveTo(-140, 40, -80, -30);
+  ctx.lineTo(80, -30); ctx.quadraticCurveTo(140, 40, 130, 260); ctx.closePath();
+  ctx.fillStyle = '#f3e3b5'; ctx.fill();
+  ctx.strokeStyle = 'rgba(212,175,55,.6)'; ctx.lineWidth = 3; ctx.stroke();
+
+  // saffron angvastram over shoulder
+  ctx.beginPath();
+  ctx.moveTo(-95, -20); ctx.quadraticCurveTo(-125, 120, -60, 260);
+  ctx.lineTo(-20, 260); ctx.quadraticCurveTo(-70, 120, -40, -20); ctx.closePath();
+  ctx.fillStyle = '#e8701a'; ctx.fill();
+
+  // head
+  ctx.beginPath(); ctx.arc(0, -90, 62, 0, Math.PI * 2);
+  ctx.fillStyle = '#e9b98a'; ctx.fill();
+
+  // hair + shikha
+  ctx.beginPath(); ctx.arc(0, -120, 58, Math.PI, 0);
+  ctx.fillStyle = '#2a1a10'; ctx.fill();
+  ctx.beginPath(); ctx.arc(0, -158, 12, 0, Math.PI * 2);
+  ctx.fillStyle = '#2a1a10'; ctx.fill();
+
+  // eyes (blink every ~4s)
+  const blink = (now % 4) < .12 ? .1 : 1;
+  ctx.fillStyle = '#2a1a10';
+  ctx.beginPath(); ctx.ellipse(-22, -90, 6, 5 * blink, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(22, -90, 6, 5 * blink, 0, 0, Math.PI * 2); ctx.fill();
+
+  // tilak (sandal lines) + kumkum bindi
+  ctx.strokeStyle = '#f7f3e8'; ctx.lineWidth = 4; ctx.lineCap = 'round';
+  [-118, -110, -102].forEach(y => {
+    ctx.beginPath(); ctx.moveTo(-14, y); ctx.lineTo(14, y); ctx.stroke();
+  });
+  ctx.lineCap = 'butt';
+  ctx.beginPath(); ctx.arc(0, -126, 5, 0, Math.PI * 2);
+  ctx.fillStyle = '#c0283c'; ctx.fill();
+
+  // mouth reacts to voice
+  ctx.fillStyle = `rgba(120,30,30,${.25 + lvl * .5})`;
+  ctx.beginPath(); ctx.ellipse(0, -64, 10, 2 + lvl * 7, 0, 0, Math.PI * 2); ctx.fill();
+
+  // rudraksha mala across chest
+  for (let k = 0; k <= 12; k++) {
+    const a = Math.PI * (.2 + .6 * k / 12);
+    const bx = Math.cos(a) * 95, by = -10 + Math.sin(a) * 60;
+    ctx.beginPath(); ctx.arc(bx, by, 7, 0, Math.PI * 2);
+    ctx.fillStyle = '#5a3a1e'; ctx.fill();
+    ctx.strokeStyle = '#8a6a3a'; ctx.lineWidth = 1.5; ctx.stroke();
+  }
+
+  // raised hand (abhaya-like gesture) bobbing with voice
+  const hy = Math.sin(now * 3) * 6 - lvl * 40;
+  ctx.strokeStyle = '#f3e3b5'; ctx.lineWidth = 26; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(100, 60); ctx.lineTo(150, 120 + hy); ctx.stroke();
+  ctx.lineCap = 'butt';
+  ctx.beginPath(); ctx.ellipse(152, 122 + hy, 22, 18, 0, 0, Math.PI * 2);
+  ctx.fillStyle = '#e9b98a'; ctx.fill();
+
+  ctx.restore();
+}
+
+// ---------- captions, header, footnote ----------
+function drawCaption(s, p) {
+  const a = ease(clamp(p * 5)) * ease(clamp((1 - p) * 5));
+  if (a <= 0) return;
+  ctx.save(); ctx.globalAlpha = a;
+  ctx.font = '700 66px "Noto Sans Devanagari", sans-serif';
+  const w = ctx.measureText(s.cap).width + 80;
+  const y = 1420 + (1 - a) * 20;
+  roundRect(540 - w / 2, y - 80, w, 120, 24);
+  ctx.fillStyle = 'rgba(5,4,13,.75)'; ctx.fill();
+  ctx.strokeStyle = 'rgba(212,175,55,.6)'; ctx.lineWidth = 3; ctx.stroke();
+  ctx.fillStyle = GOLD_L; ctx.textAlign = 'center'; ctx.fillText(s.cap, 540, y);
+  ctx.restore();
+}
+function drawHeader() {
+  ctx.save();
+  ctx.font = '700 40px Cinzel, serif'; ctx.fillStyle = GOLD; ctx.textAlign = 'center';
+  ctx.fillText('PADMANABHASWAMY · VAULT B', 540, 110);
+  ctx.restore();
+}
+
+// ---------- audio graph ----------
+let actx, analyser, freq, srcNode, mediaDest;
+function setupAudio() {
+  if (actx) return;
+  actx = new (window.AudioContext || window.webkitAudioContext)();
+  srcNode = actx.createMediaElementSource(audio);
+  analyser = actx.createAnalyser(); analyser.fftSize = 256;
+  freq = new Uint8Array(analyser.frequencyBinCount);
+  mediaDest = actx.createMediaStreamDestination();
+  srcNode.connect(analyser); analyser.connect(actx.destination); srcNode.connect(mediaDest);
+}
+function voiceLevel() {
+  if (!analyser) return 0;
+  analyser.getByteFrequencyData(freq);
+  let sum = 0; for (let i = 2; i < 40; i++) sum += freq[i];
+  return clamp(sum / (38 * 255) * 2.2);
+}
+
+// ---------- render loop ----------
+function frame() {
+  const t = audio.currentTime || 0;
+  const now = performance.now() / 1000;
+  const lvl = voiceLevel();
+  const S = getScenes();
+  let cur = S[S.length - 1];
+  for (const s of S) if (t >= s.start && t < s.end) { cur = s; break; }
+  const p = clamp((t - cur.start) / (cur.end - cur.start));
+
+  ctx.save();
+  ctx.clearRect(0, 0, W, H);
+  bgBase(now);
+  cur.draw(p, now, lvl);
+  // soft fade-in at scene start
+  const fade = 1 - clamp((t - cur.start) / .3);
+  if (fade > 0) { ctx.fillStyle = `rgba(5,4,13,${fade})`; ctx.fillRect(0, 0, W, H); }
+  drawCaption(cur, p);
+  drawHeader();
+  drawNarrator(now, lvl);
+  ctx.restore();
+
+  const d = isFinite(audio.duration) ? audio.duration : 0;
+  $('time').textContent = `${fmt(t)} / ${fmt(d)}`;
+  if (d) $('scrub').value = (t / d) * 1000;
+  requestAnimationFrame(frame);
+}
+function fmt(s) { s = Math.floor(s || 0); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; }
+
+// ---------- controls ----------
+$('file').addEventListener('change', e => {
+  const f = e.target.files[0]; if (!f) return;
+  audio.src = URL.createObjectURL(f);
+  $('status').textContent = `Loaded: ${f.name}`;
+});
+audio.addEventListener('loadedmetadata', () => {
+  $('time').textContent = `0:00 / ${fmt(audio.duration)}`;
+});
+$('play').addEventListener('click', async () => {
+  setupAudio(); if (actx.state === 'suspended') await actx.resume();
+  if (audio.paused) { await audio.play(); $('play').textContent = '❚❚ Pause'; }
+  else { audio.pause(); $('play').textContent = '▶ Play'; }
+});
+audio.addEventListener('ended', () => { $('play').textContent = '▶ Play'; stopRec(); });
+$('restart').addEventListener('click', () => { audio.currentTime = 0; });
+$('scrub').addEventListener('input', e => {
+  if (isFinite(audio.duration)) audio.currentTime = (e.target.value / 1000) * audio.duration;
+});
+
+// ---------- recording (Canvas + Audio -> WebM) ----------
+let recorder = null, chunks = [];
+function stopRec() {
+  if (recorder && recorder.state !== 'inactive') recorder.stop();
+}
+$('rec').addEventListener('click', async () => {
+  if (recorder && recorder.state !== 'inactive') { stopRec(); return; }
+  if (!audio.src) { $('status').textContent = 'Load an audio file first.'; return; }
+  setupAudio(); if (actx.state === 'suspended') await actx.resume();
+  const vStream = cvs.captureStream(30);
+  const tracks = [...vStream.getVideoTracks(), ...mediaDest.stream.getAudioTracks()];
+  const mime = ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm']
+    .find(m => MediaRecorder.isTypeSupported(m)) || '';
+  recorder = new MediaRecorder(new MediaStream(tracks), mime ? { mimeType: mime } : undefined);
+  chunks = [];
+  recorder.ondataavailable = e => e.data.size && chunks.push(e.data);
+  recorder.onstop = () => {
+    const blob = new Blob(chunks, { type: 'video/webm' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob); a.download = 'vault_b_explainer.webm'; a.click();
+    $('rec').textContent = '● Record WebM (Canvas+Audio)'; $('rec').classList.remove('on');
+    $('status').textContent = 'Recording saved.';
+  };
+  audio.currentTime = 0;
+  recorder.start(250);
+  $('rec').textContent = '■ Stop Recording'; $('rec').classList.add('on');
+  $('status').textContent = 'Recording… (click Stop when the narration ends)';
+  await audio.play(); $('play').textContent = '❚❚ Pause';
+});
+
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
